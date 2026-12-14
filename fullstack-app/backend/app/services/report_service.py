@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, UploadFile
 
-from app.core.config import build_api_config, validate_api_keys
+from app.core.config import ReasoningLevel, build_api_config, validate_api_keys
 from app.core.storage import OUTPUT_DIR, REPORT_STORE
 from app.services.orchestrator import get_orchestrator
 
@@ -20,6 +20,7 @@ def create_report_from_transcript(payload: Dict[str, Any]) -> Dict[str, Any]:
         writer_model=payload.get("writer_model") or payload.get("selected_model"),
         reviewer_model=payload.get("reviewer_model"),
         reviser_model=payload.get("reviser_model"),
+        reasoning_level=payload.get("reasoning_level"),
     )
     try:
         validate_api_keys(api_config)
@@ -59,11 +60,14 @@ def create_report_from_recording(
     writer_model: Optional[str],
     reviewer_model: Optional[str],
     reviser_model: Optional[str],
+    reasoning_level: ReasoningLevel,
     verification_rounds: int,
     compress_audio: bool,
     use_langgraph: bool,
 ) -> Dict[str, Any]:
-    api_config = build_api_config(use_azure, writer_model, reviewer_model, reviser_model)
+    api_config = build_api_config(
+        use_azure, writer_model, reviewer_model, reviser_model, reasoning_level
+    )
     try:
         validate_api_keys(api_config)
     except ValueError as exc:

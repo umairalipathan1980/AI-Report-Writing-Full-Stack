@@ -66,7 +66,7 @@ def test_create_report_from_transcript(client):
             "consultation_type": "Regular",
         },
         "use_azure": False,
-        "selected_model": "gpt-4.1",
+        "selected_model": "gpt-6-luna",
         "verification_rounds": 2,
         "use_langgraph": False,
     }
@@ -103,7 +103,7 @@ def test_create_report_from_recording(client, tmp_path):
     data = {
         "company_data": json.dumps(company_data),
         "use_azure": "false",
-        "selected_model": "gpt-4.1",
+        "selected_model": "gpt-6-luna",
         "verification_rounds": "2",
         "compress_audio": "true",
         "use_langgraph": "false",

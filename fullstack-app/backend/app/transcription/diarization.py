@@ -349,7 +349,6 @@ def post_process_transcript(transcript_text):
                     {"role": "system", "content": "You are an expert transcript editor who improves the quality, readability, and structure of transcribed conversations."},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.0,  
                 # max_tokens=16000
             )
         else:
@@ -371,7 +370,6 @@ def post_process_transcript(transcript_text):
                     {"role": "system", "content": "You are an expert transcript editor who improves the quality, readability, and structure of transcribed conversations."},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.0,  
                 # max_tokens=16000
             )
         

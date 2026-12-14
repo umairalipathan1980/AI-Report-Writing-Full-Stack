@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from app.core.config import DEFAULT_REASONING_LEVEL, ReasoningLevel
 from app.core.storage import REPORT_STORE
 from app.core.security import require_auth
 from app.formatting.formatter import format_report_as_html
@@ -36,6 +37,7 @@ class TranscriptReportRequest(BaseModel):
     writer_model: Optional[str] = None
     reviewer_model: Optional[str] = None
     reviser_model: Optional[str] = None
+    reasoning_level: ReasoningLevel = DEFAULT_REASONING_LEVEL
     selected_model: Optional[str] = None  # legacy alias for writer_model
     verification_rounds: int = 5
     use_langgraph: bool = True
@@ -60,6 +62,7 @@ async def report_from_recording(
     writer_model: Optional[str] = Form(None),
     reviewer_model: Optional[str] = Form(None),
     reviser_model: Optional[str] = Form(None),
+    reasoning_level: ReasoningLevel = Form(DEFAULT_REASONING_LEVEL),
     selected_model: Optional[str] = Form(None),
     verification_rounds: int = Form(5),
     compress_audio: bool = Form(True),
@@ -81,6 +84,7 @@ async def report_from_recording(
         writer_model=writer_model or selected_model,
         reviewer_model=reviewer_model,
         reviser_model=reviser_model,
+        reasoning_level=reasoning_level,
         verification_rounds=verification_rounds,
         compress_audio=compress_audio,
         use_langgraph=use_langgraph,

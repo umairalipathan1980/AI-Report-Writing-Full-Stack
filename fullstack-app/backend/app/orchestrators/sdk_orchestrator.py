@@ -158,7 +158,8 @@ class SDKOrchestrator:
                     'needs_revision': needs_revision,
                     'summary': verification_result.summary,
                     'strengths': verification_result.strengths,
-                    'decision_explanation': verification_result.decision_explanation
+                    'decision_explanation': verification_result.decision_explanation,
+                    'status': verification_result.status
                 })
                 
                 print(f"\n=== VERIFICATION ROUND {verification_round} RESULTS ===")
@@ -172,6 +173,10 @@ class SDKOrchestrator:
                 print(f"Decision: {verification_result.decision_explanation}")
                 print("=" * 50)
                 
+                if verification_result.status == 'failed':
+                    print(f"Review failed on round {verification_round}; saving the report unreviewed.")
+                    break
+
                 if not needs_revision:
                     print(f"Report verification passed on round {verification_round}!")
                     break

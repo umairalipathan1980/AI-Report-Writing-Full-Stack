@@ -3,7 +3,7 @@ import json
 from typing import Dict, Any, Optional, List, Tuple
 from pydantic import BaseModel
 from openai import OpenAI, AzureOpenAI
-from app.core.config import is_reasoning_model
+from app.core.config import DEFAULT_REASONING_LEVEL, MAX_COMPLETION_TOKENS
 
 
 class RevisionResult(BaseModel):
@@ -414,28 +414,16 @@ def _call_revision_llm(prompt: str, api_config: Dict[str, Any]) -> str:
     model = api_config.get('revision_model') or api_config.get('model')
     print(f"Reviser model: {model}")
 
-    if is_reasoning_model(model):
-        # reasoning-enabled model: include reasoning params
-        response = client.chat.completions.create(
-            model = model,
-            messages=[
-                {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                {"role": "user", "content": prompt}
-            ],
-            max_completion_tokens = api_config.get('max_completion_tokens',4000),
-            reasoning_effort = api_config.get('reasoning_effort', 'low'),
-            verbosity = api_config.get('verbosity', 'low')
-        )
-    else:
-        # non-reasoning model: use standard parameters
-        response = client.chat.completions.create(
-            model = model,
-            messages=[
-                {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature = 0.0
-        )
+    response = client.chat.completions.create(
+        model = model,
+        messages=[
+            {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
+            {"role": "user", "content": prompt}
+        ],
+        max_completion_tokens = api_config.get('max_completion_tokens', MAX_COMPLETION_TOKENS),
+        reasoning_effort = api_config.get('reasoning_effort', DEFAULT_REASONING_LEVEL),
+        verbosity = api_config.get('verbosity', 'low')
+    )
     
     raw_content = response.choices[0].message.content
     return _clean_markdown_formatting(raw_content)

@@ -3,7 +3,7 @@ import re
 from typing import Dict, Any
 from pydantic import BaseModel
 from openai import OpenAI, AzureOpenAI
-from app.core.config import is_reasoning_model
+from app.core.config import DEFAULT_REASONING_LEVEL, MAX_COMPLETION_TOKENS
 
 
 class ReportResult(BaseModel):
@@ -129,8 +129,7 @@ def generate_report_content(transcript: str, company_data: Dict[str, Any],
     if additional_instructions:
         full_context += "\n\n ADDITIONAL INSTRUCTIONS:\n\n" + additional_instructions
 
-    if is_reasoning_model(api_config.get('model', '')):
-        full_context += "\n\n ADDITIONAL INSTRUCTIONS: \n\n" + """
+    full_context += "\n\n ADDITIONAL INSTRUCTIONS: \n\n" + """
         - Unless you are generating "Recommendation" section, do not create bulleted points and/or sub-sections in other sections. Avoid including unnecessary or overlapping details in the sections. Keep them concise, while covering all important details.
         - **VERY IMPORTANT:** If you are generating "Recommendation" section, strictly follow the format of the recommendations as given in the sample report. Create just one level of bullet points. DO NOT create any sub-points or sub-sections. 
         """
@@ -351,7 +350,7 @@ def _generate_main_sections(full_context, company_data, sample_report, api_confi
     IMPORTANT: Provide your response as plain text without any markdown code blocks (no ``` or similar formatting).
     """
     
-    return _call_llm(prompt, api_config, temperature=0.0)
+    return _call_llm(prompt, api_config)
 
 
 def _generate_recommendations_section(full_context, company_data, sample_report, api_config, main_sections):
@@ -421,7 +420,7 @@ def _generate_recommendations_section(full_context, company_data, sample_report,
     IMPORTANT: Provide your response as plain text without any markdown code blocks (no ``` or similar formatting).
     """
     
-    return _call_llm(prompt, api_config, temperature=0.0)
+    return _call_llm(prompt, api_config)
 
 
 def _extract_report_summary(report_content: str, api_config: Dict[str, Any]) -> str:
@@ -440,7 +439,7 @@ def _extract_report_summary(report_content: str, api_config: Dict[str, Any]) -> 
     return ' '.join(summary_lines)[:500] + "..." if len(' '.join(summary_lines)) > 500 else ' '.join(summary_lines)
 
 
-def _call_llm(prompt: str, api_config: Dict[str, Any], max_tokens: int = 16000, temperature: float = 0.0) -> str:
+def _call_llm(prompt: str, api_config: Dict[str, Any]) -> str:
     """Make LLM API call using original configuration."""
     
     if not api_config:
@@ -456,28 +455,16 @@ def _call_llm(prompt: str, api_config: Dict[str, Any], max_tokens: int = 16000, 
         client = OpenAI(api_key=api_config.get('api_key'))
     
     model = api_config.get('model')
-    if is_reasoning_model(model):
-        # reasoning-enabled model: include reasoning params
-        response = client.chat.completions.create(
-            model = model,
-            messages=[
-                {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                {"role": "user", "content": prompt}
-            ],
-            max_completion_tokens = api_config.get('max_completion_tokens',4000),
-            reasoning_effort = api_config.get('reasoning_effort', 'low'),
-            verbosity = api_config.get('verbosity', 'low')
-        )
-    else:
-        # non-reasoning model: use standard parameters
-        response = client.chat.completions.create(
-            model = model,
-            messages=[
-                {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature = 0.0
-        )
+    response = client.chat.completions.create(
+        model = model,
+        messages=[
+            {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
+            {"role": "user", "content": prompt}
+        ],
+        max_completion_tokens = api_config.get('max_completion_tokens', MAX_COMPLETION_TOKENS),
+        reasoning_effort = api_config.get('reasoning_effort', DEFAULT_REASONING_LEVEL),
+        verbosity = api_config.get('verbosity', 'low')
+    )
     
     raw_content = response.choices[0].message.content
     return _clean_markdown_formatting(raw_content)

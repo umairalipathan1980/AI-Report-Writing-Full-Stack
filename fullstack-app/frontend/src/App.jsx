@@ -17,8 +17,15 @@ import { Textarea } from './components/ui/textarea'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-const MODEL_OPTIONS = ['gpt-4.1', 'gpt-5.1', 'gpt-5.2', 'gpt-5.4', 'gpt-5.5', 'gpt-6-luna', 'gpt-6.1-sol']
-const DEFAULT_MODELS = { writer: 'gpt-6-luna', reviewer: 'gpt-6.1-sol', reviser: 'gpt-6-luna' }
+const MODEL_OPTIONS = ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol']
+const DEFAULT_MODELS = { writer: 'gpt-6.1-terra', reviewer: 'gpt-6.2-sol', reviser: 'gpt-6.1-terra' }
+const REASONING_LEVELS = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'Extra high' }
+]
+const DEFAULT_REASONING_LEVEL = 'medium'
 
 // Return the saved token only if it is still unexpired; otherwise clear it so
 // the sign-in screen is shown instead of a form whose requests would all 401.
@@ -56,6 +63,7 @@ function App() {
   const [writerModel, setWriterModel] = useState(DEFAULT_MODELS.writer)
   const [reviewerModel, setReviewerModel] = useState(DEFAULT_MODELS.reviewer)
   const [reviserModel, setReviserModel] = useState(DEFAULT_MODELS.reviser)
+  const [reasoningLevel, setReasoningLevel] = useState(DEFAULT_REASONING_LEVEL)
   const [verificationRounds, setVerificationRounds] = useState(5)
   const [useLanggraph, setUseLanggraph] = useState(true)
   const [compressAudio, setCompressAudio] = useState(true)
@@ -132,6 +140,7 @@ function App() {
     setWriterModel(DEFAULT_MODELS.writer)
     setReviewerModel(DEFAULT_MODELS.reviewer)
     setReviserModel(DEFAULT_MODELS.reviser)
+    setReasoningLevel(DEFAULT_REASONING_LEVEL)
     setVerificationRounds(5)
     setUseLanggraph(true)
     setCompressAudio(true)
@@ -175,6 +184,7 @@ function App() {
           writer_model: writerModel,
           reviewer_model: reviewerModel,
           reviser_model: reviserModel,
+          reasoning_level: reasoningLevel,
           verification_rounds: Number(verificationRounds),
           use_langgraph: useLanggraph
         })
@@ -190,6 +200,7 @@ function App() {
         formData.append('writer_model', writerModel)
         formData.append('reviewer_model', reviewerModel)
         formData.append('reviser_model', reviserModel)
+        formData.append('reasoning_level', reasoningLevel)
         formData.append('verification_rounds', String(verificationRounds))
         formData.append('compress_audio', String(compressAudio))
         formData.append('use_langgraph', String(useLanggraph))
@@ -250,6 +261,8 @@ function App() {
   const verificationRoundsCount = verificationHistory.length
   const activeVerification =
     verificationHistory[selectedVerificationRound - 1] || latestVerification
+  const latestReviewFailed = latestVerification?.status === 'failed'
+  const activeReviewFailed = activeVerification?.status === 'failed'
 
   if (authToken) {
     axios.defaults.headers.common.Authorization = `Bearer ${authToken}`
@@ -428,6 +441,21 @@ function App() {
                         </select>
                       </div>
                     ))}
+                    <div className="space-y-2">
+                      <label htmlFor="reasoning-level" className="text-sm font-medium text-slate-700">
+                        Reasoning level (all models)
+                      </label>
+                      <select
+                        id="reasoning-level"
+                        value={reasoningLevel}
+                        onChange={(event) => setReasoningLevel(event.target.value)}
+                        className="h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
+                      >
+                        {REASONING_LEVELS.map(({ value, label }) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
               </details>
@@ -670,8 +698,8 @@ function App() {
                       {latestVerification && (
                         <div className="flex items-center justify-between">
                           <span className="font-medium">Latest score</span>
-                          <span className="text-sm font-semibold text-emerald-600">
-                            {latestVerification.score}/10
+                          <span className={`text-sm font-semibold ${latestReviewFailed ? 'text-red-600' : 'text-emerald-600'}`}>
+                            {latestReviewFailed ? 'Review failed' : `${latestVerification.score}/10`}
                           </span>
                         </div>
                       )}
@@ -679,6 +707,13 @@ function App() {
                         Verification rounds: {verificationRoundsCount}
                       </div>
                     </div>
+
+                    {latestReviewFailed && (
+                      <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                        The last review could not be completed, so this report has not been approved. Please check it
+                        manually, or generate it again later or with another reviewer model.
+                      </div>
+                    )}
 
                     <div className="flex flex-col gap-3">
                       {downloadUrl && (
@@ -723,8 +758,8 @@ function App() {
                             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                               Score
                             </span>
-                            <span className="text-sm font-semibold text-emerald-600">
-                              {activeVerification?.score ?? 'N/A'}/10
+                            <span className={`text-sm font-semibold ${activeReviewFailed ? 'text-red-600' : 'text-emerald-600'}`}>
+                              {activeReviewFailed ? 'Review failed' : `${activeVerification?.score ?? 'N/A'}/10`}
                             </span>
                           </div>
                           {activeVerification?.summary && (
@@ -765,7 +800,9 @@ function App() {
                                 ))}
                               </div>
                             ) : (
-                              <p className="text-xs text-slate-500">No issues found.</p>
+                              <p className="text-xs text-slate-500">
+                                {activeReviewFailed ? 'Not reviewed.' : 'No issues found.'}
+                              </p>
                             )}
                           </div>
                           <div className="space-y-2">

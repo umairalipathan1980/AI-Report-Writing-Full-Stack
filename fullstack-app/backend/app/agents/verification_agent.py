@@ -1,10 +1,15 @@
 import re
 import json
+import time
 from typing import Dict, Any, Optional, List, Tuple, Union
 from pydantic import BaseModel
-from openai import OpenAI, AzureOpenAI
+from openai import OpenAI, AzureOpenAI, RateLimitError
 from dataclasses import dataclass, field
-from app.core.config import is_reasoning_model
+from app.core.config import DEFAULT_REASONING_LEVEL, MAX_COMPLETION_TOKENS
+
+# Seconds to wait before each retry when the reviewer is rate limited. Azure
+# token quotas renew every 60 seconds, longer than the OpenAI SDK's own retries.
+RATE_LIMIT_WAITS = (15, 30, 60)
 
 
 class VerificationIssue(BaseModel):
@@ -17,7 +22,7 @@ class VerificationIssue(BaseModel):
 
 class VerificationResult(BaseModel):
     """Output model for verification results"""
-    score: float
+    score: Optional[float]  # None when the review failed
     issues: List[VerificationIssue]
     suggestions: List[Dict[str, str]]  
     summary: str
@@ -99,9 +104,27 @@ def verify_report_content(report_content: str, transcript: str, meeting_notes: s
     )
     
     # Execute progressive verification with context awareness
-    verification_results = _verify_report_with_context(
-        progressive_prompt, api_config, context_memory
-    )
+    try:
+        verification_results = _verify_report_with_context(
+            progressive_prompt, api_config, context_memory
+        )
+    except Exception as e:
+        # Never invent a score: the report is kept, but marked as not reviewed.
+        print(f"Review failed in round {round_number}: {e}")
+        return VerificationResult(
+            score=None,
+            issues=[],
+            suggestions=[],
+            summary=f"Review failed: {e}",
+            strengths=[],
+            needs_revision=False,
+            round_number=round_number,
+            decision_explanation=(
+                f"Round {round_number} could not be completed, so the report was saved "
+                "without this review. Please check it manually."
+            ),
+            status="failed",
+        )
     
     # Progressive scoring pipeline with consistency validation
     # Extract raw results from LLM for assessment
@@ -1319,10 +1342,25 @@ Return a JSON object following this structure:
     return base_prompt
 
 
+def _create_with_rate_limit_retry(client, **kwargs):
+    """Call the chat API, waiting for the token quota to renew when rate limited."""
+    for wait in RATE_LIMIT_WAITS:
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError as e:
+            if e.code == "insufficient_quota":  # out of credit: waiting cannot help
+                raise
+            print(f"Reviewer rate limited, retrying in {wait}s...")
+            time.sleep(wait)
+    return client.chat.completions.create(**kwargs)
+
+
 def _verify_report_with_context(prompt: str, api_config: Dict[str, Any], 
                                context_memory: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Execute verification with context awareness and enhanced error handling.
+    Execute verification with context awareness.
+
+    Raises if the review cannot be completed.
     
     Args:
         prompt: Context-aware verification prompt
@@ -1332,72 +1370,49 @@ def _verify_report_with_context(prompt: str, api_config: Dict[str, Any],
     Returns:
         Dict: Verification results with context adjustments
     """
-    try:
-        # Execute verification with progressive criteria and context awareness
-        if not api_config:
-            raise ValueError("API configuration is required")
-        
-        # Initialize OpenAI client based on configuration
-        if api_config.get('use_azure', False):
-            client = AzureOpenAI(
-                api_key=api_config.get('api_key'),
-                azure_endpoint=api_config.get('azure_endpoint', ''),
-                api_version=api_config.get('api_version', '2025-03-01-preview')
-            )
-        else:
-            client = OpenAI(api_key=api_config.get('api_key'))
-        
-        model = api_config.get('review_model') or api_config.get('model')
-        print(f"Reviewer model: {model}")
-
-        if is_reasoning_model(model):
-            # reasoning-enabled model: include reasoning params
-            response = client.chat.completions.create(
-                model = model,
-                messages=[
-                    {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                    {"role": "user", "content": prompt}
-                ],
-                max_completion_tokens = api_config.get('max_completion_tokens',4000),
-                reasoning_effort = api_config.get('reasoning_effort', 'low'),
-                verbosity = api_config.get('verbosity', 'low')
-        )
-        else:
-            # non-reasoning model: use standard parameters
-            response = client.chat.completions.create(
-                model = model,
-                messages=[
-                    {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature = 0.0
-            )
-        
-        verification_response = response.choices[0].message.content
-        verification_results = json.loads(verification_response)
-        
-        # Apply context-based adjustments to results
-        if context_memory['convergence_mode']:
-            # Apply convergence adjustments to score and issues
-            score = verification_results.get('score', 0)
-            issues = verification_results.get('issues', [])
-            
-            # Convergence score adjustment - be more lenient in later rounds
-            adjusted_score = min(score + (1.0 - context_memory['sensitivity_factor']), 10.0)
-            verification_results['score'] = adjusted_score
-            
-            print(f"Context-aware adjustments applied: Score {score} → {adjusted_score}, "
-                  f"Convergence factor: {context_memory['sensitivity_factor']:.2f}")
-        
-        return verification_results
+    # Execute verification with progressive criteria and context awareness
+    if not api_config:
+        raise ValueError("API configuration is required")
     
-    except Exception as e:
-        print(f"Context-aware verification failed: {str(e)}")
-        # Fallback to basic verification results
-        return {
-            'score': 7.0,  # Default reasonable score
-            'issues': [],
-            'suggestions': [],
-            'summary': f"Context-aware verification encountered an error: {str(e)}",
-            'strengths': ["Report structure appears intact"]
-        }
+    # Initialize OpenAI client based on configuration
+    if api_config.get('use_azure', False):
+        client = AzureOpenAI(
+            api_key=api_config.get('api_key'),
+            azure_endpoint=api_config.get('azure_endpoint', ''),
+            api_version=api_config.get('api_version', '2025-03-01-preview')
+        )
+    else:
+        client = OpenAI(api_key=api_config.get('api_key'))
+    
+    model = api_config.get('review_model') or api_config.get('model')
+    print(f"Reviewer model: {model}")
+
+    response = _create_with_rate_limit_retry(
+        client,
+        model = model,
+        messages=[
+            {"role": "system", "content": "You are a professional AI consultant generating assessment reports with precise formatting and natural language. Avoid clichéd consultant language and use straightforward, clear communication. IMPORTANT: Provide responses as plain text without markdown code blocks or ``` formatting."},
+            {"role": "user", "content": prompt}
+        ],
+        max_completion_tokens = api_config.get('max_completion_tokens', MAX_COMPLETION_TOKENS),
+        reasoning_effort = api_config.get('reasoning_effort', DEFAULT_REASONING_LEVEL),
+        verbosity = api_config.get('verbosity', 'low')
+    )
+    
+    verification_response = response.choices[0].message.content
+    verification_results = json.loads(verification_response)
+    
+    # Apply context-based adjustments to results
+    if context_memory['convergence_mode']:
+        # Apply convergence adjustments to score and issues
+        score = verification_results.get('score', 0)
+        issues = verification_results.get('issues', [])
+        
+        # Convergence score adjustment - be more lenient in later rounds
+        adjusted_score = min(score + (1.0 - context_memory['sensitivity_factor']), 10.0)
+        verification_results['score'] = adjusted_score
+        
+        print(f"Context-aware adjustments applied: Score {score} → {adjusted_score}, "
+              f"Convergence factor: {context_memory['sensitivity_factor']:.2f}")
+    
+    return verification_results

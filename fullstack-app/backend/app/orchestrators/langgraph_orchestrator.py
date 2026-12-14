@@ -255,13 +255,15 @@ def verify_report_node(state: WorkflowState) -> WorkflowState:
             'needs_revision': result.needs_revision,
             'summary': result.summary,
             'strengths': result.strengths,
-            'decision_explanation': result.decision_explanation
+            'decision_explanation': result.decision_explanation,
+            'status': result.status
         }
 
         print(f"\n📊 VERIFICATION RESULTS:")
-        print(f"   ├─ Score: {result.score}/10")
+        review_failed = result.status == 'failed'
+        print(f"   ├─ Score: {'not reviewed' if review_failed else f'{result.score}/10'}")
         print(f"   ├─ Issues: {len(issues)}")
-        print(f"   └─ Decision: {'⚠️  Needs revision' if result.needs_revision else '✅ Approved'}")
+        print(f"   └─ Decision: {'❌ Review failed' if review_failed else '⚠️  Needs revision' if result.needs_revision else '✅ Approved'}")
 
         # Print issue trend if not first round
         if round_num > 1 and previous_verifications:
@@ -459,7 +461,9 @@ def should_continue_after_verification(state: WorkflowState) -> str:
 
     # Approved - no revision needed (matches: if not needs_revision: break)
     if not needs_revision:
-        print(f"🎯 Routing: Approved → Save Report")
+        last = state.get('last_verification_result')
+        outcome = 'Review failed' if last and last.status == 'failed' else 'Approved'
+        print(f"🎯 Routing: {outcome} → Save Report")
         return "save_report"
 
     # Needs revision - check if we can revise (matches: if verification_round <= max_rounds)
@@ -760,7 +764,9 @@ class LangGraphOrchestrator:
             results[f'revision_{i}_results'] = rev_result
 
         print(f"\n✅ LANGGRAPH WORKFLOW COMPLETED SUCCESSFULLY!")
-        print(f"📊 Final Score: {final_state['verification_history'][-1]['score']}/10")
+        last_review = final_state['verification_history'][-1]
+        score_text = 'not reviewed' if last_review['status'] == 'failed' else f"{last_review['score']}/10"
+        print(f"📊 Final Score: {score_text}")
         print(f"🔄 Total Rounds: {len(final_state['verification_history'])}")
 
         return results

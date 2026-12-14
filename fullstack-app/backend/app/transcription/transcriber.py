@@ -12,6 +12,8 @@ import tempfile
 from datetime import datetime
 import time
 
+from app.core.config import DEFAULT_REASONING_LEVEL
+
 MAX_TRANSCRIPTION_FILE_SIZE_MB = 25
 MAX_TRANSCRIPTION_DURATION_SECONDS = 1500
 
@@ -462,8 +464,7 @@ def post_process_transcript(raw_transcript, api_config):
                     {"role": "system", "content": "You are an expert transcript editor who improves the quality, readability, and structure of transcribed conversations."},
                     {"role": "user", "content": prompt}
                 ],
-                # temperature=0.0,
-                # max_tokens=16000
+                reasoning_effort=api_config.get('reasoning_effort', DEFAULT_REASONING_LEVEL),
             )
         else:
             # Use OpenAI directly
@@ -474,9 +475,8 @@ def post_process_transcript(raw_transcript, api_config):
                 messages=[
                     {"role": "system", "content": "You are an expert transcript editor who improves the quality, readability, and structure of transcribed conversations."},
                     {"role": "user", "content": prompt}
-                ]
-                # temperature=0.0,  
-                # max_tokens=16000
+                ],
+                reasoning_effort=api_config.get('reasoning_effort', DEFAULT_REASONING_LEVEL),
             )
         
         # Extract the enhanced transcript
